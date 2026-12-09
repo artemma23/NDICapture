@@ -451,6 +451,8 @@ struct ChannelEditor: View {
             }
         }
         .formStyle(.grouped)
+        .frame(maxWidth: 900)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -622,6 +624,8 @@ struct CanvasEditor: View {
             }
         }
         .formStyle(.grouped)
+        .frame(maxWidth: 900)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -694,6 +698,8 @@ struct AudioTab: View {
             }
         }
         .formStyle(.grouped)
+        .frame(maxWidth: 900)
+        .frame(maxWidth: .infinity)
         .onChange(of: audioEnabled) { _, _ in controller.applyAudioEnabled() }
     }
 }
@@ -875,16 +881,16 @@ struct IntegrationsTab: View {
                 Toggle(tr("Надсилати OSC у Resolume під час старту/стопу", "Send OSC to Resolume on start/stop"), isOn: $resolumeEnabled)
                 HStack {
                     TextField(tr("Адреса", "Host"), text: $resolumeHost)
-                    TextField(tr("Порт", "Port"), value: $resolumePort, format: .number.grouping(.never)).frame(width: 80)
+                    InlineLabel(tr("Порт", "Port")) { TextField("", value: $resolumePort, format: .number.grouping(.never)).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 64) }
                 }
                 HStack {
                     TextField(tr("Під час старту: OSC-адреса", "On start: OSC address"), text: $resStartAddr)
-                    TextField(tr("Значення", "Value"), text: $resStartValue).frame(width: 70)
+                    InlineLabel(tr("Значення", "Value")) { TextField("", text: $resStartValue).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 44) }
                     Button(tr("Тест", "Test")) { controller.sendResolume(addrKey: K.resolumeStartAddr, valueKey: K.resolumeStartValue) }
                 }
                 HStack {
                     TextField(tr("Під час стопу: OSC-адреса (необов'язково)", "On stop: OSC address (optional)"), text: $resStopAddr)
-                    TextField(tr("Значення", "Value"), text: $resStopValue).frame(width: 70)
+                    InlineLabel(tr("Значення", "Value")) { TextField("", text: $resStopValue).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 44) }
                     Button(tr("Тест", "Test")) { controller.sendResolume(addrKey: K.resolumeStopAddr, valueKey: K.resolumeStopValue) }
                 }
                 Text(tr("У Resolume: Preferences → OSC → увімкни OSC Input (порт 7000). Адреса будь-якої кнопки/кліпу — правий клік → Edit OSC. Відео в Resolume: Sources → Syphon (цей Мак) або NDI (по мережі).", "In Resolume: Preferences → OSC → enable OSC Input (port 7000). Any button/clip address: right-click → Edit OSC. Video in Resolume: Sources → Syphon (this Mac) or NDI (network)."))
@@ -895,7 +901,7 @@ struct IntegrationsTab: View {
                 Toggle(tr("Зв'язок із vMix", "Connect to vMix"), isOn: $vmixEnabled)
                 HStack {
                     TextField(tr("IP комп'ютера з vMix", "vMix computer IP"), text: $vmixHost)
-                    TextField(tr("Порт", "Port"), value: $vmixPort, format: .number.grouping(.never)).frame(width: 80)
+                    InlineLabel(tr("Порт", "Port")) { TextField("", value: $vmixPort, format: .number.grouping(.never)).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 64) }
                 }
                 Toggle(tr("Автоматично додавати NDI-входи у vMix під час старту", "Automatically add NDI inputs to vMix on start"), isOn: $vmixAutoAdd)
                 HStack {
@@ -915,7 +921,7 @@ struct IntegrationsTab: View {
                 Toggle(tr("Зв'язок з OBS (obs-websocket)", "Connect to OBS (obs-websocket)"), isOn: $obsEnabled)
                 HStack {
                     TextField(tr("Адреса", "Host"), text: $obsHost)
-                    TextField(tr("Порт", "Port"), value: $obsPort, format: .number.grouping(.never)).frame(width: 80)
+                    InlineLabel(tr("Порт", "Port")) { TextField("", value: $obsPort, format: .number.grouping(.never)).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 64) }
                 }
                 SecureField(tr("Пароль WebSocket", "WebSocket password"), text: $obsPassword)
                 HStack {
@@ -969,6 +975,8 @@ struct IntegrationsTab: View {
             }
         }
         .formStyle(.grouped)
+        .frame(maxWidth: 900)
+        .frame(maxWidth: .infinity)
         .onChange(of: oscInEnabled) { _, _ in controller.applyOSCServer() }
         .onChange(of: oscInPort) { _, _ in controller.applyOSCServer() }
         .onChange(of: obsEnabled) { _, _ in controller.applyOBS() }
@@ -980,5 +988,20 @@ struct IntegrationsTab: View {
         var list = obs.scenes
         if !saved.isEmpty && !list.contains(saved) { list.insert(saved, at: 0) }
         return list
+    }
+}
+
+
+/// Small "Label [field]" pair that never wraps its label (used for Port / Value next to a wide field).
+struct InlineLabel<Content: View>: View {
+    let label: String
+    @ViewBuilder let content: () -> Content
+    init(_ label: String, @ViewBuilder content: @escaping () -> Content) { self.label = label; self.content = content }
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(label).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+            content()
+        }
+        .fixedSize()
     }
 }
