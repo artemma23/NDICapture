@@ -64,6 +64,9 @@ struct NDICaptureApp: App {
                         }(),
                     ])
                 }
+                Button(tr("Перевірити оновлення…", "Check for Updates…")) {
+                    controller.updater.check(userInitiated: true)
+                }
             }
         }
 
@@ -100,6 +103,12 @@ struct MenuBarContent: View {
         Divider()
         ForEach(controller.channels) { ch in
             MenuChannelItem(channel: ch, engine: ch.engine)
+        }
+        Button(controller.updater.availableVersion.map { tr("⬆︎ Оновити до v\($0)…", "⬆︎ Update to v\($0)…") }
+               ?? tr("Перевірити оновлення…", "Check for Updates…")) {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+            controller.updater.check(userInitiated: true)
         }
         Button(tr("Сховати всі полотна", "Hide all canvases")) { controller.canvasManager.hideAll() }
             .keyboardShortcut("c", modifiers: [.command, .option, .control])
@@ -175,7 +184,7 @@ struct HeaderBanner: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("NDI Capture").font(.title2.weight(.bold))
-                    VersionTag()
+                    UpdateButton(updater: controller.updater)
                 }
                 HStack(spacing: 10) {
                     Text("Created by \(AppInfo.author)").foregroundStyle(.secondary)

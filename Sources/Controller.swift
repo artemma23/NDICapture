@@ -31,6 +31,7 @@ final class AppController: ObservableObject {
     let obs = OBSClient()
     let canvasManager = CanvasManager()
     let network = NetworkMonitor()
+    let updater = Updater()
     private let osc = OSCServer()
     private let oscOut = OSCSender()
     private let vmix = VMixClient()
@@ -79,6 +80,7 @@ final class AppController: ObservableObject {
         Self.shared = self
         DispatchQueue.main.async { [weak self] in
             self?.canvasManager.applyAll()       // reopen canvases that were visible last time
+            self?.updater.checkInBackgroundIfDue()
             self?.applyOSCServer()
             self?.applyHotkeys()
             self?.applyOBS()
