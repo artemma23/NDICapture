@@ -25,13 +25,39 @@ Native Mac app for Apple Silicon (M1–M4, macOS 14+): capture screens, apps and
 **NDI** (vMix, OBS, Resolume over the network), **Syphon** (Resolume/OBS on the same Mac) and to
 **canvases** — fullscreen outputs on external displays (including an ATEM input via HDMI).
 
-### 📦 Install
-1. Download **NDI.Capture.zip** from the [latest release](../../releases/latest), unzip, drag the app to Applications
-2. First launch: right-click → Open
-   (macOS 15 Sequoia: System Settings → Privacy & Security → Open Anyway)
-3. Allow Screen Recording and restart the app
+### 📦 Step 1 — Download and install
+1. Open the [latest release](../../releases/latest) and download **NDI.Capture.zip** (under *Assets*)
+2. Double-click the zip — the **NDI Capture** folder appears
+3. Drag **NDI Capture.app** into the **Applications** folder
 
-NDI is built in — nothing else to install. A Windows 10/11 version is planned.
+> Needs a Mac with Apple Silicon (M1–M4) and macOS 14 Sonoma or newer. NDI is built in — nothing else to install.
+
+### 🔓 Step 2 — First launch
+The app is not from the App Store, so macOS blocks it the first time:
+- **macOS 14 Sonoma:** right-click the app → **Open** → **Open**
+- **macOS 15 Sequoia and newer:** try to open it, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**
+- If neither works, open **Terminal** and run:
+  ```
+  xattr -dr com.apple.quarantine "/Applications/NDI Capture.app"
+  ```
+
+### 🎬 Step 3 — Allow screen recording
+1. On first launch the app asks for permission — or open **System Settings → Privacy & Security → Screen & System Audio Recording**
+2. Turn on **NDI Capture**
+3. **Quit the app and open it again** (macOS applies the permission only after a restart)
+
+### ▶️ Step 4 — Start streaming
+1. **Sources** tab: in *Capture* pick a display, an app or a window; set FPS and resolution
+2. Press **Start** — the source is live
+3. Receive it:
+   - **vMix / OBS / another computer:** add the NDI source **`YOUR-MAC (Mac Capture)`**
+   - **Resolume / OBS on the same Mac:** use **Syphon** → *NDI Capture – Mac Capture*
+4. Need more? Press **＋ Add** for another source, use **Canvases** for external monitors / ATEM, **Audio** for sound
+
+### 💡 Tips
+- Use a **gigabit cable** for NDI; on Wi‑Fi or a 100 Mbit link use 1080p / 30 fps and *saver mode*
+- The **network light** in the window header shows link speed and how full the network is
+- **UK / EN** button in the header switches the interface language
 
 ### 🚀 Features
 - 🧩 **Multiple sources at once**: display, all windows of an app, or a single window — each one is its own NDI/Syphon output
@@ -45,13 +71,15 @@ NDI is built in — nothing else to install. A Windows 10/11 version is planned.
 - 📶 Network indicator (link speed, real traffic, link usage)
 - 🇺🇦 / 🇬🇧 interface, menu bar icon, global hotkeys
 
-### 🛠️ Build from source
-Requires only Command Line Tools (`xcode-select --install`) and the [NDI SDK for Apple](https://ndi.video/for-developers/ndi-sdk/download/).
+<details>
+<summary>🛠️ Build from source (for developers)</summary>
+
+Requires Command Line Tools (`xcode-select --install`) and the [NDI SDK for Apple](https://ndi.video/for-developers/ndi-sdk/download/).
 - `build.command` — double-click: builds `build/NDI Capture.app` (log in `build_log.txt`)
 - `package.command` — builds and packs `NDI Capture.zip` with instructions
 
-Syphon is downloaded and built automatically. The NDI runtime (`libndi.dylib`) is embedded into the app at build time and is not part of the repository.
-The version lives in `VERSION`; the build number increases automatically.
+Syphon is downloaded and built automatically. The NDI runtime is embedded into the app at build time and is not part of the repository. Version: `VERSION` file; the build number increases automatically.
+</details>
 
 ---
 
@@ -62,13 +90,39 @@ The version lives in `VERSION`; the build number increases automatically.
 з виходом у **NDI** (vMix, OBS, Resolume по мережі), **Syphon** (Resolume/OBS на цьому ж Маці)
 і на **полотна** — повноекранні виходи на зовнішні монітори (зокрема на вхід ATEM через HDMI).
 
-### 📦 Встановлення
-1. Завантажте **NDI.Capture.zip** з [останнього релізу](../../releases/latest), розпакуйте й перетягніть програму в «Програми»
-2. Перший запуск: правий клік → «Відкрити»
-   (macOS 15 Sequoia: Системні параметри → Конфіденційність і безпека → «Усе одно відкрити»)
-3. Дозвольте «Запис екрана» і перезапустіть програму
+### 📦 Крок 1 — Завантажте й встановіть
+1. Відкрийте [останній реліз](../../releases/latest) і завантажте **NDI.Capture.zip** (розділ *Assets*)
+2. Двічі клацніть по zip — з'явиться папка **NDI Capture**
+3. Перетягніть **NDI Capture.app** у папку **«Програми»**
 
-NDI вже вбудований — нічого додатково встановлювати не треба. Версія для Windows 10/11 — у планах.
+> Потрібен Mac на Apple Silicon (M1–M4) і macOS 14 Sonoma або новіша. NDI вже вбудований — нічого додатково встановлювати не треба.
+
+### 🔓 Крок 2 — Перший запуск
+Програма не з App Store, тому першого разу macOS її блокує:
+- **macOS 14 Sonoma:** правий клік по програмі → **«Відкрити»** → **«Відкрити»**
+- **macOS 15 Sequoia і новіші:** спробуйте відкрити, потім **Системні параметри → Конфіденційність і безпека**, прокрутіть вниз і натисніть **«Усе одно відкрити»**
+- Якщо не виходить — відкрийте **Термінал** і виконайте:
+  ```
+  xattr -dr com.apple.quarantine "/Applications/NDI Capture.app"
+  ```
+
+### 🎬 Крок 3 — Дозвольте запис екрана
+1. Під час першого запуску програма попросить дозвіл — або відкрийте **Системні параметри → Конфіденційність і безпека → Записування системного звуку й екрана**
+2. Увімкніть **NDI Capture**
+3. **Закрийте програму й відкрийте знову** (macOS застосовує дозвіл лише після перезапуску)
+
+### ▶️ Крок 4 — Почніть трансляцію
+1. Вкладка **«Джерела»**: у пункті *«Що захоплювати»* оберіть екран, програму чи вікно; виставте FPS і роздільність
+2. Натисніть **«Запустити»** — джерело в ефірі
+3. Прийміть його:
+   - **vMix / OBS / інший комп'ютер:** додайте NDI-джерело **`ІМ'Я-МАКА (Mac Capture)`**
+   - **Resolume / OBS на цьому ж Маці:** використовуйте **Syphon** → *NDI Capture – Mac Capture*
+4. Потрібно більше? **＋ Додати** — ще одне джерело, **«Полотна»** — вихід на монітори / ATEM, **«Звук»** — звук
+
+### 💡 Поради
+- Для NDI використовуйте **гігабітний кабель**; на Wi‑Fi чи 100 Мбіт ставте 1080p / 30 fps і *економний режим*
+- **Індикатор мережі** в шапці вікна показує швидкість підключення й завантаження мережі
+- Кнопка **UK / EN** у шапці перемикає мову інтерфейсу
 
 ### 🚀 Можливості
 - 🧩 **Кілька джерел одночасно**: екран, усі вікна програми або окреме вікно — кожне окремим NDI/Syphon-виходом
@@ -82,13 +136,15 @@ NDI вже вбудований — нічого додатково встано
 - 📶 Індикатор мережі (швидкість підключення, реальний трафік, завантаження каналу)
 - 🇺🇦 / 🇬🇧 інтерфейс, іконка в рядку меню, гарячі клавіші
 
-### 🛠️ Збірка з коду
-Потрібні лише Command Line Tools (`xcode-select --install`) і [NDI SDK for Apple](https://ndi.video/for-developers/ndi-sdk/download/).
+<details>
+<summary>🛠️ Збірка з коду (для розробників)</summary>
+
+Потрібні Command Line Tools (`xcode-select --install`) і [NDI SDK for Apple](https://ndi.video/for-developers/ndi-sdk/download/).
 - `build.command` — подвійний клік: збирає `build/NDI Capture.app` (лог у `build_log.txt`)
 - `package.command` — збирає й пакує `NDI Capture.zip` з інструкцією
 
-Syphon скачується й збирається автоматично. NDI runtime (`libndi.dylib`) вбудовується в програму під час збірки і в репозиторій не входить.
-Версія — у файлі `VERSION`, номер збірки збільшується автоматично.
+Syphon скачується й збирається автоматично. NDI runtime вбудовується в програму під час збірки і в репозиторій не входить. Версія — файл `VERSION`, номер збірки збільшується автоматично.
+</details>
 
 ---
 
