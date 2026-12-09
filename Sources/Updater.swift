@@ -30,10 +30,24 @@ final class Updater: ObservableObject {
 
     // MARK: Check
 
-    /// Called at launch: checks at most every 6 hours and only shows a badge if something is new.
+    private var autoTimer: Timer?
+
+    /// Called at launch: checks right away (quietly), then every hour while the app is open.
+    /// Only shows a badge if something is new.
     func checkInBackgroundIfDue() {
+        quietCheck(minInterval: 60)
+        if autoTimer == nil {
+            autoTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+                self?.quietCheck(minInterval: 600)
+            }
+        }
+    }
+
+    private func quietCheck(minInterval: TimeInterval) {
+        if availableVersion != nil { return }
+        if case .checking = state { return }
         let last = UserDefaults.standard.double(forKey: lastCheckKey)
-        guard Date().timeIntervalSince1970 - last > 6 * 3600 else { return }
+        guard Date().timeIntervalSince1970 - last > minInterval else { return }
         check(userInitiated: false)
     }
 

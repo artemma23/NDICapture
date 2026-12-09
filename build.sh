@@ -185,7 +185,14 @@ done
 [ -f "$APP/Contents/Frameworks/libndi.dylib" ] || \
     echo "⚠️  libndi.dylib не найден — установи NDI SDK for Apple (см. README). Syphon будет работать и без него."
 
-codesign --force --deep --sign - "$APP"
+SIGN_ID="NDI Capture Signing"
+if security find-certificate -c "$SIGN_ID" >/dev/null 2>&1 && \
+   codesign --force --deep --sign "$SIGN_ID" "$APP" 2>/dev/null; then
+    echo "🔏 Підписано постійним сертифікатом «${SIGN_ID}» — дозвіл на запис екрана збережеться після оновлень"
+else
+    codesign --force --deep --sign - "$APP"
+    echo "⚠️  Підпис ad-hoc (запусти setup_signing.command один раз, щоб macOS не скидала дозвіл після оновлень)"
+fi
 touch "$APP"   # refresh the Finder icon cache
 echo "✅ Готово: $APP"
 echo "   Установить:  cp -R \"$APP\" /Applications/"
