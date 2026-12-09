@@ -1,0 +1,9 @@
+# Build output and caches (recreated by build.sh)
+build/
+vendor/
+*.zip
+build_log.txt
+.build_number
+
+# macOS
+.DS_Store
