@@ -69,9 +69,10 @@ final class Updater: ObservableObject {
         let notes = obj["body"] as? String ?? ""
         let page = (obj["html_url"] as? String).flatMap(URL.init(string:)) ?? Self.releasesPage
         let assets = obj["assets"] as? [[String: Any]] ?? []
-        let zip = assets
-            .first { ($0["name"] as? String)?.lowercased().hasSuffix(".zip") == true }
-            .flatMap { ($0["browser_download_url"] as? String).flatMap(URL.init(string:)) }
+        // A release can hold both the Mac and the Windows archive — take the Mac one.
+        let zips = assets.filter { ($0["name"] as? String)?.lowercased().hasSuffix(".zip") == true }
+        let macZip = zips.first { !(($0["name"] as? String)?.lowercased().contains("win") ?? false) }
+        let zip = macZip.flatMap { ($0["browser_download_url"] as? String).flatMap(URL.init(string:)) }
         state = .available(version: remote, notes: notes, zip: zip, page: page)
     }
 

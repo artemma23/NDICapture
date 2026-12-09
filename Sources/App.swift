@@ -48,7 +48,8 @@ struct NDICaptureApp: App {
                 .environmentObject(controller.obs)
                 .environmentObject(controller.canvasManager)
         }
-        .windowResizability(.contentSize)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 640, height: 800)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About NDI Capture") {
@@ -85,7 +86,40 @@ struct NDICaptureApp: App {
 struct MenuBarLabel: View {
     @ObservedObject var controller: AppController
     var body: some View {
-        Image(systemName: controller.anyRunning ? "dot.radiowaves.left.and.right" : "rectangle.dashed")
+        Image(nsImage: MenuBarIcon.make(live: controller.anyRunning))
+    }
+}
+
+/// "НДІ" badge for the menu bar: outlined when idle, filled while any source is live.
+/// Template image, so macOS tints it for light/dark menu bars automatically.
+enum MenuBarIcon {
+    static func make(live: Bool) -> NSImage {
+        let img = NSImage(size: NSSize(width: 30, height: 16), flipped: false) { rect in
+            let r = rect.insetBy(dx: 1, dy: 1.5)
+            let path = NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 9.5, weight: .heavy),
+                .foregroundColor: NSColor.black,
+            ]
+            let text = "НДІ" as NSString
+            let ts = text.size(withAttributes: attrs)
+            let p = NSPoint(x: r.midX - ts.width / 2, y: r.midY - ts.height / 2)
+            if live {
+                NSColor.black.setFill()
+                path.fill()
+                NSGraphicsContext.current?.compositingOperation = .destinationOut   // cut the letters out
+                text.draw(at: p, withAttributes: attrs)
+                NSGraphicsContext.current?.compositingOperation = .sourceOver
+            } else {
+                NSColor.black.setStroke()
+                path.lineWidth = 1.3
+                path.stroke()
+                text.draw(at: p, withAttributes: attrs)
+            }
+            return true
+        }
+        img.isTemplate = true
+        return img
     }
 }
 
@@ -158,7 +192,7 @@ struct RootView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
         }
-        .frame(width: 640, height: 800)
+        .frame(minWidth: 600, idealWidth: 640, maxWidth: .infinity, minHeight: 620, idealHeight: 800, maxHeight: .infinity)
         .id(langStore.lang)                       // redraw everything in the new language
         .onChange(of: langStore.lang) { _, _ in catalog.refresh() }   // re-title displays/windows
         .onAppear {
@@ -178,9 +212,10 @@ struct HeaderBanner: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(.tint)
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("NDI Capture").font(.title2.weight(.bold))
