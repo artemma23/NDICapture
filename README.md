@@ -24,6 +24,7 @@
 Native Mac app for Apple Silicon (M1–M4, macOS 14+): capture screens, apps and windows and send them to
 **NDI** (vMix, OBS, Resolume over the network), **Syphon** (Resolume/OBS on the same Mac) and to
 **canvases** — fullscreen outputs on external displays (including an ATEM input via HDMI).
+It can also create **virtual displays** — extra screens for PowerPoint, Keynote or PDFs that go straight out over Syphon and NDI.
 
 ### 📦 Step 1 — Download and install
 1. Open the [latest release](../../releases/latest) and download **NDI.Capture.zip** (under *Assets*)
@@ -54,22 +55,34 @@ The app is not from the App Store, so macOS blocks it the first time:
    - **Resolume / OBS on the same Mac:** use **Syphon** → *NDI Capture – Mac Capture*
 4. Need more? Press **＋ Add** for another source, use **Canvases** for external monitors / ATEM, **Audio** for sound
 
+### 🖥️ Virtual displays (presentations)
+1. **Virtual displays** tab → **＋ Add display** → turn on **Display on**
+2. Pick the resolution (1920×1080 by default) and the **project frame rate** — the same as in Resolume, OBS, vMix, ProPresenter or OpenMix (25p · 29.97p · 30p · 50p · 59.94p · 60p)
+3. Click a square around your main display to choose where the new screen sits
+4. Drag PowerPoint / Keynote / a PDF onto it — it's already live as **Syphon** and **NDI** with the display's name
+5. Displays exist while NDI Capture is open (it keeps running in the menu bar); they come back by themselves at the next launch
+
 ### 💡 Tips
 - Use a **gigabit cable** for NDI; on Wi‑Fi or a 100 Mbit link use 1080p / 30 fps and *saver mode*
 - The **network light** in the window header shows link speed and how full the network is
 - **UK / EN** button in the header switches the interface language
+- Set the **project frame rate** of a virtual display to your production rate (e.g. 50p) — motion stays perfectly even
+- Updates: click the version in the header → **Update now**
 
 ### 🚀 Features
 - 🧩 **Multiple sources at once**: display, all windows of an app, or a single window — each one is its own NDI/Syphon output
 - ⚡ FPS 10–120 (or custom), resolution 720p–4K, crop and cursor — all changeable live
 - 🎞️ Steady NDI frame rate, UYVY saver mode
 - 🖼️ **Canvases**: your own sources straight from video memory or any NDI source on the network; ⌃⌥⌘C hides all
+- 🖥️ **Virtual displays**: extra screens up to 4K, project frame rate 25–60p, position map, captured to Syphon + NDI automatically
+- 🖱️ Smooth mouse pointer drawn by the app (doesn't vanish on virtual displays)
 - 🎚️ **Audio mixer**: all system audio or selected apps, a fader for each
 - 🔴 **vMix**: tally (PROGRAM/PREVIEW), auto-add inputs, Cut / Fade / Record / Stream
 - 🎛️ **Resolume / OBS**: OSC on start/stop, scene switching
 - 📡 **OSC control** (Resolume, TouchOSC, Companion, Stream Deck)
 - 📶 Network indicator (link speed, real traffic, link usage)
 - 🇺🇦 / 🇬🇧 interface, menu bar icon, global hotkeys
+- ⬆️ Built-in updates from GitHub, permanent signature (screen permission survives updates)
 
 <details>
 <summary>🛠️ Build from source (for developers)</summary>
@@ -89,6 +102,7 @@ Syphon is downloaded and built automatically. The NDI runtime is embedded into t
 Нативна програма для Mac на Apple Silicon (M1–M4, macOS 14+): захоплення екранів, програм і вікон
 з виходом у **NDI** (vMix, OBS, Resolume по мережі), **Syphon** (Resolume/OBS на цьому ж Маці)
 і на **полотна** — повноекранні виходи на зовнішні монітори (зокрема на вхід ATEM через HDMI).
+А ще вона створює **віртуальні екрани** — додаткові екрани для PowerPoint, Keynote чи PDF, які одразу йдуть по Syphon та NDI.
 
 ### 📦 Крок 1 — Завантажте й встановіть
 1. Відкрийте [останній реліз](../../releases/latest) і завантажте **NDI.Capture.zip** (розділ *Assets*)
@@ -119,22 +133,34 @@ Syphon is downloaded and built automatically. The NDI runtime is embedded into t
    - **Resolume / OBS на цьому ж Маці:** використовуйте **Syphon** → *NDI Capture – Mac Capture*
 4. Потрібно більше? **＋ Додати** — ще одне джерело, **«Полотна»** — вихід на монітори / ATEM, **«Звук»** — звук
 
+### 🖥️ Віртуальні екрани (презентації)
+1. Вкладка **«Віртуальні екрани»** → **«＋ Додати екран»** → увімкніть **«Екран увімкнено»**
+2. Оберіть роздільність (за замовчуванням 1920×1080) і **частоту проекту** — ту саму, що в Resolume, OBS, vMix, ProPresenter чи OpenMix (25p · 29.97p · 30p · 50p · 59.94p · 60p)
+3. Клацніть квадратик навколо основного екрана — туди стане новий екран
+4. Перетягніть на нього PowerPoint / Keynote / PDF — він уже в ефірі як **Syphon** і **NDI** з назвою екрана
+5. Екрани працюють, поки відкрита NDI Capture (вона живе в рядку меню); наступного запуску з'являються самі
+
 ### 💡 Поради
 - Для NDI використовуйте **гігабітний кабель**; на Wi‑Fi чи 100 Мбіт ставте 1080p / 30 fps і *економний режим*
 - **Індикатор мережі** в шапці вікна показує швидкість підключення й завантаження мережі
 - Кнопка **UK / EN** у шапці перемикає мову інтерфейсу
+- Ставте віртуальному екрану **частоту проекту** таку ж, як у вашій програмі (напр. 50p) — рух буде ідеально рівним
+- Оновлення: клацніть на версію в шапці → **«Оновити зараз»**
 
 ### 🚀 Можливості
 - 🧩 **Кілька джерел одночасно**: екран, усі вікна програми або окреме вікно — кожне окремим NDI/Syphon-виходом
 - ⚡ FPS 10–120 (або свій), роздільність 720p–4K, кроп і курсор — змінюються прямо в ефірі
 - 🎞️ Рівна частота кадрів у NDI, економний режим UYVY
 - 🖼️ **Полотна**: свої джерела напряму з відеопам'яті або будь-яке NDI з мережі; ⌃⌥⌘C — сховати всі
+- 🖥️ **Віртуальні екрани**: додаткові екрани до 4K, частота проекту 25–60p, схема розташування, автоматичне захоплення в Syphon + NDI
+- 🖱️ Плавний курсор, який малює сама програма (не зникає на віртуальних екранах)
 - 🎚️ **Звуковий мікшер**: весь звук системи або обрані програми, фейдер для кожної
 - 🔴 **vMix**: tally (PROGRAM/PREVIEW), автододавання входів, Cut / Fade / Запис / Стрім
 - 🎛️ **Resolume / OBS**: OSC під час старту/стопу, перемикання сцен
 - 📡 **Керування через OSC** (Resolume, TouchOSC, Companion, Stream Deck)
 - 📶 Індикатор мережі (швидкість підключення, реальний трафік, завантаження каналу)
 - 🇺🇦 / 🇬🇧 інтерфейс, іконка в рядку меню, гарячі клавіші
+- ⬆️ Вбудовані оновлення з GitHub, постійний підпис (дозвіл на запис екрана не злітає після оновлень)
 
 <details>
 <summary>🛠️ Збірка з коду (для розробників)</summary>
