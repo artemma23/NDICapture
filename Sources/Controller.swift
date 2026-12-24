@@ -30,6 +30,8 @@ final class AppController: ObservableObject {
     let mixer = AudioMixer()
     let obs = OBSClient()
     let canvasManager = CanvasManager()
+    let virtualDisplays = VirtualDisplayManager()
+    let diagnostics = Diagnostics()
     let network = NetworkMonitor()
     let updater = Updater()
     private let osc = OSCServer()
@@ -47,7 +49,14 @@ final class AppController: ObservableObject {
     private var d: UserDefaults { .standard }
 
     var anyRunning: Bool { runningCount > 0 }
-    var selected: Channel? { channels.first { $0.id == selectedID } ?? channels.first }
+    var selected: Channel? { userChannels.first { $0.id == selectedID } ?? userChannels.first }
+
+    /// Sources that belong to a virtual display live on the Virtual displays tab, not on Sources.
+    func isVirtualChannel(_ ch: Channel) -> Bool {
+        virtualDisplays.displays.contains { $0.config.name == ch.config.name }
+    }
+    var userChannels: [Channel] { channels.filter { !isVirtualChannel($0) } }
+    func channel(named name: String) -> Channel? { channels.first { $0.config.name == name } }
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -74,10 +83,13 @@ final class AppController: ObservableObject {
         osc.onMessage = { [weak self] m in self?.handleOSC(m) }
         loadChannels()
         canvasManager.controller = self
+        virtualDisplays.controller = self
         network.ndiLive = { [weak self] in
             self?.channels.contains { $0.engine.isRunning && $0.config.ndiEnabled } ?? false
         }
         Self.shared = self
+        diagnostics.start(self)
+        DispatchQueue.main.async { [weak self] in self?.virtualDisplays.restore() }
         DispatchQueue.main.async { [weak self] in
             self?.canvasManager.applyAll()       // reopen canvases that were visible last time
             self?.updater.checkInBackgroundIfDue()
@@ -158,14 +170,14 @@ final class AppController: ObservableObject {
         saveChannels()
     }
 
-    func removeChannel(_ ch: Channel) {
-        guard channels.count > 1 else { return }
+    func removeChannel(_ ch: Channel, force: Bool = false) {
+        guard force || userChannels.count > 1 else { return }
         if ch.engine.isRunning { ch.engine.stop() }
         subs[ch.id] = nil
         channels.removeAll { $0 === ch }
         canvasManager.channelRemoved(ch)
         if d.string(forKey: K.audioChannel) == ch.id.uuidString { d.removeObject(forKey: K.audioChannel) }
-        if selectedID == ch.id { selectedID = channels.first?.id }
+        if selectedID == ch.id { selectedID = userChannels.first?.id }
         saveChannels()
         recount()
     }
@@ -195,13 +207,88 @@ final class AppController: ObservableObject {
                                 ndiName: c.name, ndiEnabled: c.ndiEnabled, syphonEnabled: c.syphonEnabled,
                                 syphonFlip: c.syphonFlip, uyvy: c.uyvy, audioEnabled: false, crop: c.crop)
         ch.engine.start(s, catalog: catalog)
+        Log.write("[\(c.name)] start: \(item.title), \(c.fps.label) fps, NDI \(c.ndiEnabled ? "on" : "off"), Syphon \(c.syphonEnabled ? "on" : "off")")
     }
 
-    func stop(_ ch: Channel) { ch.engine.stop() }
+    func stop(_ ch: Channel) {
+        ch.engine.stop()
+        Log.write("[\(ch.config.name)] stop")
+    }
+
+    // MARK: Virtual displays → their own capture source (NDI + Syphon), named like the display
+
+    func captureVirtualDisplay(name: String, displayID: CGDirectDisplayID, hz: Double, height: Int, attempt: Int = 0) {
+        let sid = "d\(displayID)"
+        catalog.refresh { [weak self] _ in
+            guard let self else { return }
+            guard self.catalog.item(id: sid) != nil else {
+                // The new screen can take a moment to show up for capture.
+                if attempt < 8 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        self.captureVirtualDisplay(name: name, displayID: displayID, hz: hz, height: height, attempt: attempt + 1)
+                    }
+                }
+                return
+            }
+            let ch: Channel
+            if let existing = self.channels.first(where: { $0.config.name == name }) {
+                ch = existing                       // keep the user's own choices (NDI / Syphon on or off)
+            } else {
+                var c = SourceConfig()
+                c.name = name
+                c.showCursor = true
+                c.ndiEnabled = true
+                c.syphonEnabled = true
+                ch = self.makeChannel(id: UUID(), config: c)
+                self.channels.append(ch)
+            }
+            let resIndex = ResolutionOption.presets.firstIndex { $0.maxHeight == height } ?? 0
+            let needsRestart = ch.engine.isRunning && ch.config.sourceID != sid
+            if needsRestart { ch.engine.stop() }
+            ch.config.sourceID = sid
+            ch.config.resIndex = resIndex
+            self.setFPS(hz, for: [ch])
+            self.saveChannels()
+            DispatchQueue.main.asyncAfter(deadline: .now() + (needsRestart ? 0.6 : 0)) { self.start(ch) }
+        }
+    }
+
+    /// Outputs (NDI / Syphon) are fixed while live — apply a change by restarting.
+    func restart(_ ch: Channel) {
+        guard ch.engine.isRunning else { return }
+        stop(ch)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.start(ch) }
+    }
+
+    func removeVirtualCapture(name: String) {
+        if let ch = channel(named: name) { removeChannel(ch, force: true) }
+    }
+
+    func stopVirtualCapture(name: String) {
+        if let ch = channels.first(where: { $0.config.name == name }), ch.engine.isRunning { stop(ch) }
+    }
+
+    func renameVirtualCapture(from: String, to: String) {
+        guard from != to, let ch = channels.first(where: { $0.config.name == from }),
+              !channels.contains(where: { $0.config.name == to }) else { return }
+        let wasRunning = ch.engine.isRunning
+        if wasRunning { ch.engine.stop() }
+        ch.config.name = to
+        if wasRunning { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.start(ch) } }
+    }
 
     func toggle(_ ch: Channel) { ch.engine.isRunning ? stop(ch) : start(ch) }
 
-    func startAll() { channels.forEach { start($0) } }
+    func startAll() {
+        for ch in channels {
+            if isVirtualChannel(ch) {
+                // only if its display exists right now
+                if let vd = virtualDisplays.displays.first(where: { $0.config.name == ch.config.name }), vd.displayID != 0 { start(ch) }
+            } else {
+                start(ch)
+            }
+        }
+    }
     func stopAll() { channels.forEach { if $0.engine.isRunning { stop($0) } } }
     func toggleAll() { anyRunning ? stopAll() : startAll() }
 

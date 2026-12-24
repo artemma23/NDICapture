@@ -119,6 +119,17 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
     private var fpsD: Int32 = 1
     private var capturedCount = 0
     private var sentCount = 0
+    // Own cursor for display capture (see CursorOverlay.swift)
+    private var ownCursor = false              // draw the pointer ourselves right now
+    private var cursorDisplay: CGDirectDisplayID = 0
+    private var cursorSourceRect = CGRect.zero
+    private var rawLatest: CVPixelBuffer?
+    private var rawDirty = false
+    private var composer: DispatchSourceTimer?
+    private let composeQueue = DispatchQueue(label: "ndicapture.cursor", qos: .userInteractive)
+    private let compositor = CursorCompositor()
+    private var lastCursorSeq: UInt64 = .max
+    private var trackingCursor = false
     /// Local frame consumers (Canvas outputs) — get each new frame directly, no NDI round trip.
     private var taps: [UUID: (CVPixelBuffer) -> Void] = [:]
 
@@ -210,7 +221,9 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.colorSpaceName = CGColorSpace.sRGB
         cfg.queueDepth = 6
-        cfg.showsCursor = s.showCursor
+        var displayID: CGDirectDisplayID = 0
+        if case .display(let id) = s.source.kind { displayID = id }
+        cfg.showsCursor = displayID == 0 ? s.showCursor : false   // displays: we draw the pointer ourselves
         cfg.scalesToFit = true
         cfg.preservesAspectRatio = true
         cfg.captureResolution = .best          // Retina-quality source before scaling (sharper text)
@@ -248,6 +261,12 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
         capturedCount = 0
         sentCount = 0
         active = true
+        cursorDisplay = displayID
+        cursorSourceRect = geo.rect
+        ownCursor = displayID != 0 && s.showCursor
+        rawLatest = nil
+        rawDirty = false
+        lastCursorSeq = .max
         lock.unlock()
 
         st.startCapture { [weak self] error in
@@ -280,6 +299,7 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
                     self.sendQueue.async { [weak self] in self?.sendLoop() }
                     if s.audioEnabled { self.setAudioEnabled(true) }
                 }
+                if displayID != 0 { self.startComposer(fps: s.fps) }
                 self.startStats()
                 self.onStarted?()
             }
@@ -325,6 +345,7 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             self.videoQueue.sync {}
+            self.stopComposer()
             self.lock.lock(); self.active = false; self.lock.unlock()
             self.sendQueue.sync {}
             self.lock.lock()
@@ -381,7 +402,14 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
         cfg.sourceRect = geo.rect
         cfg.width = geo.width
         cfg.height = geo.height
-        cfg.showsCursor = showCursor
+        lock.lock()
+        let isDisplay = cursorDisplay != 0
+        cursorSourceRect = geo.rect
+        ownCursor = isDisplay && showCursor
+        lastCursorSeq = .max
+        lock.unlock()
+        if isDisplay { setCursorTracking(showCursor) }
+        cfg.showsCursor = isDisplay ? false : showCursor
         st.updateConfiguration(cfg) { [weak self] error in
             DispatchQueue.main.async {
                 if let error {
@@ -396,6 +424,9 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
     /// Changes FPS live, without restarting.
     func updateFPS(_ f: FPSOption) {
         guard isRunning, let st = stream, let cfg = config else { return }
+        if let c = composer {
+            c.schedule(deadline: .now(), repeating: Double(f.den) / Double(f.num), leeway: .milliseconds(1))
+        }
         cfg.minimumFrameInterval = CMTime(value: CMTimeValue(f.den), timescale: CMTimeScale(f.num))
         st.updateConfiguration(cfg) { [weak self] error in
             if let error {
@@ -417,10 +448,23 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
             kvImage_ARGBToYpCbCrMatrix_ITU_R_709_2, &range, &uyvyInfo,
             kvImageARGB8888, kvImage422CbYpCrYp8, vImage_Flags(kvImageNoFlags)) == kvImageNoError
         let permute: [UInt8] = [3, 2, 1, 0]          // BGRA → ARGB
-        var uyvy: UnsafeMutableRawPointer?
+        // Two UYVY buffers: one may still be compressing (async send) while we convert into the other.
+        var uyvyBufs: [UnsafeMutableRawPointer?] = [nil, nil]
         var uyvySize = 0
+        var cur = 0
         var lastConverted: CVPixelBuffer?
-        defer { uyvy?.deallocate() }
+        var inFlight: CVPixelBuffer?            // BGRX frame NDI may still be reading (kept locked)
+        var inFlightInst: UnsafeMutableRawPointer?
+        let async = ndi_has_async() != 0
+        func flush() {
+            if let i = inFlightInst { ndi_send_flush(i) }
+            if let p = inFlight { CVPixelBufferUnlockBaseAddress(p, .readOnly) }
+            inFlight = nil
+        }
+        defer {
+            flush()
+            uyvyBufs.forEach { $0?.deallocate() }
+        }
 
         while true {
             lock.lock()
@@ -435,38 +479,54 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
                 Thread.sleep(forTimeInterval: 0.005)
                 continue
             }
+            inFlightInst = inst
             let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
             let stride = CVPixelBufferGetBytesPerRow(pb)
 
             if wantUYVY {
+                if inFlight != nil { flush() }     // switched from BGRX
                 let need = w * 2 * h
                 if uyvySize < need {
-                    uyvy?.deallocate()
-                    uyvy = UnsafeMutableRawPointer.allocate(byteCount: need, alignment: 64)
+                    ndi_send_flush(inst)
+                    uyvyBufs.forEach { $0?.deallocate() }
+                    uyvyBufs = [UnsafeMutableRawPointer.allocate(byteCount: need, alignment: 64),
+                                UnsafeMutableRawPointer.allocate(byteCount: need, alignment: 64)]
                     uyvySize = need
                     lastConverted = nil
                 }
-                if lastConverted !== pb {             // convert only new frames
+                if lastConverted !== pb {             // convert only new frames, into the buffer NDI isn't reading
+                    let next = 1 - cur
                     CVPixelBufferLockBaseAddress(pb, .readOnly)
-                    if let base = CVPixelBufferGetBaseAddress(pb), let dstPtr = uyvy {
+                    if let base = CVPixelBufferGetBaseAddress(pb), let dstPtr = uyvyBufs[next] {
                         var src = vImage_Buffer(data: base, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: stride)
                         var dst = vImage_Buffer(data: dstPtr, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 2)
                         vImageConvert_ARGB8888To422CbYpCrYp8(&src, &dst, &uyvyInfo, permute, vImage_Flags(kvImageNoFlags))
                     }
                     CVPixelBufferUnlockBaseAddress(pb, .readOnly)
                     lastConverted = pb
+                    cur = next
                 }
-                if let dstPtr = uyvy {
-                    ndi_send_video_uyvy(inst, Int32(w), Int32(h), Int32(w * 2),
-                                        dstPtr.assumingMemoryBound(to: UInt8.self), n, d)
+                if let dstPtr = uyvyBufs[cur] {
+                    let p = dstPtr.assumingMemoryBound(to: UInt8.self)
+                    if async { ndi_send_video_uyvy_async(inst, Int32(w), Int32(h), Int32(w * 2), p, n, d) }
+                    else { ndi_send_video_uyvy(inst, Int32(w), Int32(h), Int32(w * 2), p, n, d) }
                 }
             } else {
                 CVPixelBufferLockBaseAddress(pb, .readOnly)
                 if let base = CVPixelBufferGetBaseAddress(pb) {
-                    ndi_send_video_bgrx(inst, Int32(w), Int32(h), Int32(stride),
-                                        base.assumingMemoryBound(to: UInt8.self), n, d)
+                    let p = base.assumingMemoryBound(to: UInt8.self)
+                    if async {
+                        ndi_send_video_bgrx_async(inst, Int32(w), Int32(h), Int32(stride), p, n, d)
+                        // The previous frame is finished once this call returned — release it now.
+                        if let prev = inFlight { CVPixelBufferUnlockBaseAddress(prev, .readOnly) }
+                        inFlight = pb
+                    } else {
+                        ndi_send_video_bgrx(inst, Int32(w), Int32(h), Int32(stride), p, n, d)
+                        CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+                    }
+                } else {
+                    CVPixelBufferUnlockBaseAddress(pb, .readOnly)
                 }
-                CVPixelBufferUnlockBaseAddress(pb, .readOnly)
             }
             lock.lock(); sentCount += 1; lock.unlock()
         }
@@ -483,14 +543,73 @@ final class CaptureEngine: NSObject, ObservableObject, SCStreamOutput, SCStreamD
               frameStatus == .complete,
               let pb = sb.imageBuffer else { return }
         lock.lock()
-        latest = pb
         capturedCount += 1
+        if ownCursor {                     // the composer publishes this frame with the pointer drawn on
+            rawLatest = pb
+            rawDirty = true
+            lock.unlock()
+            return
+        }
+        rawLatest = pb
+        latest = pb
         let syph = syphon
         let flip = syphonFlip
         let consumers = Array(taps.values)
         lock.unlock()
         if let syph { syphon_publish(syph, pb, flip ? 1 : 0) }
         consumers.forEach { $0(pb) }
+    }
+
+    // MARK: Own cursor
+
+    private func setCursorTracking(_ on: Bool) {
+        guard on != trackingCursor else { return }
+        trackingCursor = on
+        on ? CursorTracker.shared.retain() : CursorTracker.shared.release()
+    }
+
+    private func startComposer(fps: FPSOption) {
+        lock.lock(); let want = ownCursor; lock.unlock()
+        setCursorTracking(want)
+        let t = DispatchSource.makeTimerSource(queue: composeQueue)
+        t.schedule(deadline: .now(), repeating: Double(fps.den) / Double(fps.num), leeway: .milliseconds(1))
+        t.setEventHandler { [weak self] in self?.composeTick() }
+        composer = t
+        t.resume()
+    }
+
+    private func stopComposer() {
+        composer?.cancel()
+        composer = nil
+        composeQueue.sync {}
+        DispatchQueue.main.async { self.setCursorTracking(false) }
+    }
+
+    /// Re-draws the newest frame with the pointer when the frame or the pointer changed.
+    private func composeTick() {
+        lock.lock()
+        guard active, ownCursor, let raw = rawLatest else { lock.unlock(); return }
+        let dirty = rawDirty
+        rawDirty = false
+        let disp = cursorDisplay
+        let rect = cursorSourceRect
+        let lastSeq = lastCursorSeq
+        lock.unlock()
+
+        let cur = CursorTracker.shared.snapshot
+        guard dirty || cur.seq != lastSeq else { return }
+        guard let out = compositor.compose(raw, cursor: cur, displayBounds: CGDisplayBounds(disp), sourceRect: rect) else { return }
+
+        lock.lock()
+        guard active, ownCursor else { lock.unlock(); return }
+        lastCursorSeq = cur.seq
+        latest = out
+        let syph = syphon
+        let flip = syphonFlip
+        let consumers = Array(taps.values)
+        lock.unlock()
+        if let syph { syphon_publish(syph, out, flip ? 1 : 0) }
+        consumers.forEach { $0(out) }
     }
 
     // MARK: SCStreamDelegate

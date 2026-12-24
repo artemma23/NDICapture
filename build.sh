@@ -67,6 +67,7 @@ else
 fi
 
 xcrun clang -c -O2 -target "$TARGET" Sources/ndi_loader.c -o build/obj/ndi_loader.o
+xcrun clang -c -O2 -target "$TARGET" -fobjc-arc -I Sources Sources/vdisplay_bridge.m -o build/obj/vdisplay_bridge.o
 
 # ---------- Toolchain probe ----------
 # Some Macs have a half-updated Command Line Tools (SDK built by a different Swift build than the
@@ -152,7 +153,7 @@ rm -rf build/ModuleCache/*
 "$SWIFTC" -O -swift-version 5 -parse-as-library -target "$TARGET" -sdk "$SDK" \
     -module-cache-path build/ModuleCache $OVERLAY_FLAGS \
     -import-objc-header Sources/Bridging.h -I Sources \
-    Sources/*.swift build/obj/ndi_loader.o "${SYPHON_OBJS[@]}" \
+    Sources/*.swift build/obj/ndi_loader.o build/obj/vdisplay_bridge.o "${SYPHON_OBJS[@]}" \
     -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo \
     -framework AVFoundation -framework AppKit -framework SwiftUI -framework Accelerate \
     -framework Network -framework CryptoKit -framework Carbon -framework SystemConfiguration \

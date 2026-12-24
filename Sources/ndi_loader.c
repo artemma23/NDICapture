@@ -92,6 +92,7 @@ static fn_version g_version;
 static fn_send_create g_send_create;
 static fn_send_destroy g_send_destroy;
 static fn_send_video g_send_video;
+static fn_send_video g_send_video_async;   /* optional: compress on NDI's thread */
 static fn_send_audio g_send_audio;
 static fn_send_conns g_send_conns;
 static fn_send_tally g_send_tally;      // optional
@@ -125,6 +126,7 @@ static int try_open(const char *path) {
     g_send_create = sc;
     g_send_destroy = sd;
     g_send_video = sv;
+    g_send_video_async = (fn_send_video)dlsym(h, "NDIlib_send_send_video_async_v2");
     g_send_audio = sa;
     g_send_conns = cn;
     g_send_tally = (fn_send_tally)dlsym(h, "NDIlib_send_get_tally");
@@ -208,8 +210,8 @@ void ndi_send_destroy(void *instance) {
     if (g_ready && instance) g_send_destroy(instance);
 }
 
-static void send_video(void *instance, int width, int height, int stride,
-                       const uint8_t *data, int fps_n, int fps_d, uint32_t fourcc) {
+static void send_video_ex(void *instance, int width, int height, int stride,
+                          const uint8_t *data, int fps_n, int fps_d, uint32_t fourcc, int async) {
     if (!g_ready || !instance || !data || width <= 0 || height <= 0) return;
     NDIlib_video_frame_v2_t f;
     memset(&f, 0, sizeof f);
@@ -223,7 +225,29 @@ static void send_video(void *instance, int width, int height, int stride,
     f.timecode = NDI_TIMECODE_SYNTHESIZE;
     f.p_data = (uint8_t *)data;
     f.line_stride_in_bytes = stride;
-    g_send_video(instance, &f);
+    if (async && g_send_video_async) g_send_video_async(instance, &f);
+    else g_send_video(instance, &f);
+}
+
+static void send_video(void *instance, int width, int height, int stride,
+                       const uint8_t *data, int fps_n, int fps_d, uint32_t fourcc) {
+    send_video_ex(instance, width, height, stride, data, fps_n, fps_d, fourcc, 0);
+}
+
+int ndi_has_async(void) { return g_ready && g_send_video_async ? 1 : 0; }
+
+void ndi_send_video_bgrx_async(void *instance, int width, int height, int stride,
+                               const uint8_t *data, int fps_n, int fps_d) {
+    send_video_ex(instance, width, height, stride, data, fps_n, fps_d, NDI_FOURCC('B', 'G', 'R', 'X'), 1);
+}
+
+void ndi_send_video_uyvy_async(void *instance, int width, int height, int stride,
+                               const uint8_t *data, int fps_n, int fps_d) {
+    send_video_ex(instance, width, height, stride, data, fps_n, fps_d, NDI_FOURCC('U', 'Y', 'V', 'Y'), 1);
+}
+
+void ndi_send_flush(void *instance) {
+    if (g_ready && instance && g_send_video_async) g_send_video_async(instance, NULL);
 }
 
 void ndi_send_video_bgrx(void *instance, int width, int height, int stride,

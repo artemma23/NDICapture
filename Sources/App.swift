@@ -30,7 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Keep living in the menu bar while streaming; quit when the window closes otherwise.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         guard let c = AppController.shared else { return true }
-        return !(c.anyRunning || c.canvasManager.anyVisible)
+        return !(c.anyRunning || c.canvasManager.anyVisible || c.virtualDisplays.anyEnabled)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AppController.shared?.virtualDisplays.shutdown()
     }
 }
 
@@ -47,6 +51,7 @@ struct NDICaptureApp: App {
                 .environmentObject(controller.mixer)
                 .environmentObject(controller.obs)
                 .environmentObject(controller.canvasManager)
+                .environmentObject(controller.virtualDisplays)
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: 640, height: 800)
@@ -183,6 +188,7 @@ struct RootView: View {
             TabView {
                 CaptureTab().tabItem { Text(tr("Джерела", "Sources")) }
                 CanvasTab().tabItem { Text(tr("Полотна", "Canvases")) }
+                VirtualDisplayTab().tabItem { Text(tr("Віртуальні екрани", "Virtual displays")) }
                 AudioTab().tabItem { Text(tr("Звук", "Audio")) }
                 IntegrationsTab().tabItem { Text(tr("Інтеграції", "Integrations")) }
             }
@@ -257,18 +263,19 @@ struct Badge: View {
 
 struct ControlBar: View {
     @EnvironmentObject var controller: AppController
+    private var liveUser: Int { controller.userChannels.filter { $0.engine.isRunning }.count }
 
     var body: some View {
         HStack {
             Button(tr("Запустити всі", "Start all")) { controller.startAll() }
                 .keyboardShortcut(.defaultAction)
                 .controlSize(.large)
-                .disabled(controller.runningCount == controller.channels.count)
+                .disabled(liveUser == controller.userChannels.count)
             Button(tr("Зупинити всі", "Stop all")) { controller.stopAll() }
                 .controlSize(.large)
                 .disabled(controller.runningCount == 0)
             Spacer()
-            Text(tr("В ефірі \(controller.runningCount) з \(controller.channels.count)", "Live: \(controller.runningCount) of \(controller.channels.count)"))
+            Text(tr("В ефірі \(liveUser) з \(controller.userChannels.count)", "Live: \(liveUser) of \(controller.userChannels.count)"))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
@@ -297,7 +304,7 @@ struct ChannelStrip: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(controller.channels) { ch in
+                ForEach(controller.userChannels) { ch in
                     ChannelChip(channel: ch, engine: ch.engine, selected: ch.id == controller.selected?.id) {
                         controller.selectedID = ch.id
                     }
@@ -501,6 +508,201 @@ struct CanvasTab: View {
         }
         .onAppear { manager.refreshScreens(); manager.startDiscovery() }
         .onDisappear { manager.stopDiscovery() }
+    }
+}
+
+// MARK: - Virtual displays tab
+
+struct VirtualDisplayTab: View {
+    @EnvironmentObject var manager: VirtualDisplayManager
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(manager.displays) { d in
+                        VirtualDisplayChip(display: d, selected: d.id == manager.selected?.id) { manager.selectedID = d.id }
+                    }
+                    Button { manager.add() } label: { Label(tr("Додати екран", "Add display"), systemImage: "plus") }
+                        .disabled(!manager.supported)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+            if let d = manager.selected {
+                VirtualDisplayEditor(display: d).id(d.id)
+            } else {
+                VStack(spacing: 10) {
+                    Image(systemName: "rectangle.dashed.badge.record").font(.system(size: 40)).foregroundStyle(.secondary)
+                    Text(tr("Віртуальний екран — додатковий монітор, якого фізично немає.", "A virtual display is an extra monitor that doesn't physically exist."))
+                    Text(tr("Відкрий на ньому PowerPoint, Keynote чи PDF — і він одразу йде по NDI та Syphon у Resolume, OBS, vMix, ProPresenter чи OpenMix. Без окремих програм.",
+                            "Open PowerPoint, Keynote or a PDF on it — and it goes straight over NDI and Syphon to Resolume, OBS, vMix, ProPresenter or OpenMix. No extra apps."))
+                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    if !manager.supported {
+                        Text(tr("Ця версія macOS не підтримує віртуальні екрани.", "This macOS version doesn't support virtual displays."))
+                            .font(.callout).foregroundStyle(.orange)
+                    }
+                }
+                .padding(30)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+struct VirtualDisplayChip: View {
+    @ObservedObject var display: VirtualDisplay
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "display")
+                    .foregroundStyle(display.displayID != 0 ? Color.green : Color.secondary)
+                Text(display.config.name).lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(selected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.1), in: Capsule())
+            .overlay(Capsule().stroke(selected ? Color.accentColor : Color.clear, lineWidth: 1.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 3×3 map: the main display in the middle, eight spots around it.
+struct PositionGrid: View {
+    @Binding var selection: Int
+    // grid cell (row, col) → position code (0 right, 1 left, 2 top, 3 bottom, 4 TL, 5 TR, 6 BL, 7 BR)
+    private let layout: [[Int?]] = [[4, 2, 5], [1, nil, 0], [6, 3, 7]]
+
+    var body: some View {
+        Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+            ForEach(0..<3, id: \.self) { r in
+                GridRow {
+                    ForEach(0..<3, id: \.self) { c in
+                        if let code = layout[r][c] {
+                            Button { selection = code } label: {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(selection == code ? Color.accentColor : Color.secondary.opacity(0.18))
+                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(selection == code ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: 1))
+                                    .frame(width: 38, height: 24)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color.secondary.opacity(0.55))
+                                .overlay(Image(systemName: "menubar.dock.rectangle").font(.system(size: 11)).foregroundStyle(.white.opacity(0.9)))
+                                .frame(width: 38, height: 24)
+                                .help(tr("Твій основний екран", "Your main display"))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct VirtualCaptureControls: View {
+    @EnvironmentObject var controller: AppController
+    @ObservedObject var channel: Channel
+    @ObservedObject var engine: CaptureEngine
+
+    var body: some View {
+        Toggle(tr("Syphon (програми на цьому Маці: Resolume, OBS, ProPresenter)", "Syphon (apps on this Mac: Resolume, OBS, ProPresenter)"), isOn: $channel.config.syphonEnabled)
+            .onChange(of: channel.config.syphonEnabled) { _, _ in controller.restart(channel) }
+        Toggle(tr("NDI (по мережі: vMix, OBS, OpenMix, інші комп'ютери)", "NDI (network: vMix, OBS, OpenMix, other computers)"), isOn: $channel.config.ndiEnabled)
+            .onChange(of: channel.config.ndiEnabled) { _, _ in controller.restart(channel) }
+        Toggle(tr("Показувати курсор у трансляції", "Show the mouse pointer in the stream"), isOn: $channel.config.showCursor)
+        HStack(spacing: 6) {
+            Circle().fill(engine.isRunning ? Color.green : Color.secondary).frame(width: 8, height: 8)
+            if engine.isRunning {
+                Text(String(format: tr("В ефірі · %.0f fps · %@", "Live · %.0f fps · %@"), engine.sendFPS, engine.outputSize)
+                     + (channel.config.ndiEnabled ? tr(" · NDI-приймачів: \(engine.connections)", " · NDI receivers: \(engine.connections)") : "")
+                     + (channel.config.syphonEnabled ? (engine.syphonClients ? tr(" · Syphon: бере", " · Syphon: in use") : tr(" · Syphon: ніхто не бере", " · Syphon: no one")) : ""))
+            } else {
+                Text(engine.status)
+            }
+        }
+        .font(.callout.monospacedDigit())
+        .foregroundStyle(.secondary)
+    }
+}
+
+struct VirtualDisplayEditor: View {
+    @EnvironmentObject var manager: VirtualDisplayManager
+    @EnvironmentObject var controller: AppController
+    @ObservedObject var display: VirtualDisplay
+
+    private var resBinding: Binding<String> {
+        Binding(get: { "\(display.config.width)x\(display.config.height)" },
+                set: { v in
+                    if let r = VDResolution.presets.first(where: { $0.id == v }) {
+                        display.config.width = r.w
+                        display.config.height = r.h
+                    }
+                })
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Toggle(tr("Екран увімкнено", "Display on"), isOn: $display.config.enabled)
+                    Spacer()
+                    Button(role: .destructive) { manager.remove(display) } label: { Image(systemName: "trash") }
+                        .help(tr("Видалити екран", "Remove display"))
+                }
+                Text(display.status).font(.callout).foregroundStyle(.secondary)
+            }
+
+            Section(tr("Екран", "Display")) {
+                TextField(tr("Назва (так само зветься джерело NDI / Syphon)", "Name (also the NDI / Syphon source name)"), text: $display.config.name)
+                Picker(tr("Роздільність", "Resolution"), selection: resBinding) {
+                    ForEach(VDResolution.presets) { Text($0.label).tag($0.id) }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker(tr("Частота проекту", "Project frame rate"), selection: $display.config.fps) {
+                        ForEach(VDConfig.projectRates, id: \.fps) { Text($0.label).tag($0.fps) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(tr("Та сама, що в Resolume, OBS, vMix, ProPresenter чи OpenMix. Екран сам працюватиме на \(display.config.displayHz == display.config.displayHz.rounded() ? String(Int(display.config.displayHz)) : String(format: "%.2f", display.config.displayHz)) Гц — плавно для тебе й рівно в трансляції.",
+                            "Same as in Resolume, OBS, vMix, ProPresenter or OpenMix. The display itself runs at \(display.config.displayHz == display.config.displayHz.rounded() ? String(Int(display.config.displayHz)) : String(format: "%.2f", display.config.displayHz)) Hz — smooth for you, even in the stream."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                LabeledContent(tr("Де розташувати", "Position")) {
+                    PositionGrid(selection: $display.config.side)
+                }
+                Toggle(tr("HiDPI (Retina) — дрібніший текст, удвічі більше пікселів", "HiDPI (Retina) — sharper text, twice the pixels"), isOn: $display.config.hidpi)
+            }
+
+            Section(tr("Захоплення", "Capture")) {
+                Toggle(tr("Захоплювати цей екран", "Capture this display"), isOn: $display.config.autoCapture)
+                if display.config.autoCapture, let ch = controller.channel(named: display.config.name) {
+                    VirtualCaptureControls(channel: ch, engine: ch.engine)
+                }
+                Text(tr("У своїй програмі додай джерело Syphon (на цьому Маці, без затримки) або NDI (по мережі) з назвою «\(display.config.name)».",
+                        "In your app add a Syphon source (this Mac, no delay) or an NDI source (network) named “\(display.config.name)”."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Button(tr("Відкрити налаштування дисплеїв macOS", "Open macOS Displays settings")) {
+                    if let u = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") { NSWorkspace.shared.open(u) }
+                }
+                Text(tr("Екрани працюють, поки відкрита NDI Capture (можна згорнути в рядок меню). Коли програму закрити, вікна з них повернуться на основний екран.",
+                        "Displays exist while NDI Capture is open (it can live in the menu bar). When the app quits, their windows move back to the main screen."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(maxWidth: 900)
+        .frame(maxWidth: .infinity)
     }
 }
 
